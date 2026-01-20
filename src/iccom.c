@@ -912,8 +912,25 @@ struct iccom_error_rec {
 //		upon getting a new message to send. Normally this shall be
 //		true by default and disabled only if transport has some
 //		issues with replacement.
+// @no_acks_flow if this flag is set, then the ICCom will not use the
+//		ack frames in the communication and assume that if transport
+//		layer reports "xfer done fine" then it is really done fine,
+//		the "OK" report from the transport layer logically equal to
+//		the "ack" from the other side.
+//		NOTE: both sides will fail to communicate
+//			unless they have same value for this parameter, so
+//			if you set it here, you must set the same on the
+//			other side. Reason: one of the sides (one who expects
+// 			ack-flow) will not be able to send us anything, cause
+// 			we don't ack anything and thus is will send only nacks
+// 			which will start infinite loop of xfer mismatch (one
+// 			sends only nacks, other sends only datas) blocking
+// 			the communication, so keep it sync on both sides.
+// 		NOTE: automatic propagation of the mode to the other side
+// 			is not yet supported.
 struct iccom_config {
 	bool replace_empty_tx_package;
+	bool no_acks_flow;
 };
 
 // Describes the internal ICCom data
@@ -4662,6 +4679,22 @@ struct full_duplex_xfer *__iccom_xfer_failed_callback(
 
 	__iccom_err_report(ICCOM_ERROR_TRANSPORT, error_code);
 
+	if (iccom->p->cfg.no_acks_flow) {
+		// main path: we just repeat the last (failed) data xfer instantly
+		if (iccom->p->data_xfer_stage) {
+			iccom_info(ICCOM_LOG_INFO_DBG_LEVEL, "retrying last xfer");
+			return NULL;
+		} else {
+			// in case we were caught up in transient stage failure
+			// when ack xfer failed, we switched the mode, and
+			// now failed xfer is reported, we need to jump to the
+			// data streaming
+			__iccom_fillup_next_data_xfer(iccom, &iccom->p->xfer, NULL);
+			iccom->p->data_xfer_stage = true;
+			return &iccom->p->xfer;
+		}
+	}
+
 	// we always goto ack stage with NACK package
 	// and then repeat the data xfer within the next frame.
 	__iccom_fillup_ack_xfer(iccom, &iccom->p->xfer, false);
@@ -4779,8 +4812,8 @@ struct full_duplex_xfer *__iccom_xfer_done_callback(
 	__iccom_fillup_next_data_xfer(iccom, &iccom->p->xfer, NULL);
 
 finalize:
-	// switching to other stage (the only point where the
-	// data_xfer_stage is being written)
+	// switching to other stage (one of two points where the
+	// data_xfer_stage is being written, other is in fail-callback)
 	iccom->p->data_xfer_stage = !iccom->p->data_xfer_stage;
 #ifdef ICCOM_DEBUG
 	mutex_lock(&iccom->p->rx_messages.lock);
@@ -4791,6 +4824,23 @@ finalize:
 #endif
 	iccom_info(ICCOM_LOG_INFO_DBG_LEVEL, "Next xfer:");
 	iccom_dbg_printout_xfer(&iccom->p->xfer);
+
+	// For no-acks mode we just simulate that the ack was done instantly
+	// NOTE: yes, it is just a bit heavier than changing the code above
+	//		but it just keeps the code clean and maintainable, this counts.
+	if (iccom->p->cfg.no_acks_flow && !iccom->p->data_xfer_stage) {
+		const size_t ack_size = iccom->p->xfer.size_bytes;
+		struct full_duplex_xfer *res = __iccom_xfer_done_callback(
+					&iccom->p->xfer
+					, next_xfer_id, start_immediately__out
+					, consumer_data);
+
+		// small correction to keep statistics clean
+		iccom->p->statistics.raw_bytes_xfered_via_transport_layer -= ack_size;
+		iccom->p->statistics.transport_layer_xfers_done_count--;
+
+		return res;
+	}
 
 	return &iccom->p->xfer;
 }
@@ -6560,6 +6610,80 @@ static ssize_t replace_empty_tx_package_show(
 
 static DEVICE_ATTR_RW(replace_empty_tx_package);
 
+// Sysfs ctl for idle tx package replacement policy.
+//
+// If the value is 0, then ICCom shall work nicely in a classical
+// way, but if it is 1, then ICCom will not use ack frames to
+// get "received fine" message from the other side, and will rely
+// on the underlying transport error reporting.
+//
+// NOTE: both sides better to have same value for this parameter,
+//		else the side expecting acks will fail to send the data,
+//		cause it will never get the ack, and even more it will start
+//		answering with nack and then just continue it, so it will
+//		stall all of the communication in both directions.
+static ssize_t no_acks_flow_store(
+		struct device *dev, struct device_attribute *attr,
+		const char *buf, size_t count)
+{
+	ICCOM_CHECK_PTR(buf, return -EINVAL);
+
+	struct iccom_dev *iccom = (struct iccom_dev *)dev_get_drvdata(dev);
+
+	ICCOM_CHECK_DEVICE("no device provided", return -ENODEV);
+	ICCOM_CHECK_DEVICE_PRIVATE("broken device data", return -EINVAL);
+
+	if (buf[count] != 0) {
+		return -EFAULT;
+	}
+
+	uint32_t val;
+	const int args_count = sscanf(buf, "%u", &val);
+	if (args_count != 1) {
+		iccom_err("to enable the no-ack flow"
+		          " write any positive integer here, to disable"
+				  " write 0. NOTE: both sides will fail to communicate"
+				  " unless they have same value for this parameter, so"
+				  " if you set it here, you must set the same on the"
+				  " other side. NOTE: automatic propagation of the"
+				  " mode to the other side is not yet supported.");
+		return -EINVAL;
+	}
+
+	iccom->p->cfg.no_acks_flow = (val != 0);
+
+	if (val != 0) {
+		iccom_info(ICCOM_LOG_INFO_KEY_LEVEL
+			, "enabled no-acks flow");
+	} else {
+		iccom_info(ICCOM_LOG_INFO_KEY_LEVEL
+			, "disabled no-acks flow");
+	}
+
+	return count;
+}
+
+
+// Sysfs show for no-acks flow mode.
+//
+// Show if iccom will replace the statistics
+static ssize_t no_acks_flow_show(
+		struct device *dev, struct device_attribute *attr, char *buf)
+{
+	ICCOM_CHECK_PTR(buf, return -EINVAL);
+
+	struct iccom_dev *iccom = (struct iccom_dev *)dev_get_drvdata(dev);
+
+	ICCOM_CHECK_DEVICE("no device provided", return -ENODEV);
+	ICCOM_CHECK_DEVICE_PRIVATE("broken device data", return -EINVAL);
+
+	return scnprintf(buf, PAGE_SIZE, "%d"
+				, iccom->p->cfg.no_acks_flow ? 1 : 0);
+}
+
+static DEVICE_ATTR_RW(no_acks_flow);
+
+
 // List containing default attributes that an
 // iccom device can have.
 //
@@ -6574,6 +6698,7 @@ static struct attribute *iccom_dev_attrs[] = {
 	&dev_attr_channels_io.attr,
 	&dev_attr_data_package_size.attr,
 	&dev_attr_replace_empty_tx_package.attr,
+	&dev_attr_no_acks_flow.attr,
 	NULL,
 };
 
@@ -6619,12 +6744,19 @@ static int iccom_device_tree_node_setup(struct platform_device *pdev,
 	// configuration area (the hardcoded default config shall
 	// be ready by this point, so we use it as default values)
 	uint8_t val = iccom->p->cfg.replace_empty_tx_package ? 1 : 0;
-	of_property_read_u8(iccom_dt_node
-				       , "replace_empty_tx_package"
-				       , &val);
+	of_property_read_u8(iccom_dt_node, "replace_empty_tx_package", &val);
 	iccom->p->cfg.replace_empty_tx_package = (val != 0);
 	iccom_info(ICCOM_LOG_INFO_KEY_LEVEL, "cfg: idle tx package replacement: %s"
 			   , iccom->p->cfg.replace_empty_tx_package ? "on" : "off");
+
+	// no-acks flow option
+	// NOTE: this value shall be set in sync with the other side
+	//		else communication will stall.
+	val = iccom->p->cfg.no_acks_flow ? 1 : 0;
+	of_property_read_u8(iccom_dt_node, "no_acks_flow", &val);
+	iccom->p->cfg.no_acks_flow = (val != 0);
+	iccom_info(ICCOM_LOG_INFO_KEY_LEVEL, "cfg: no-acks flow: %s"
+			   , iccom->p->cfg.no_acks_flow ? "on" : "off");
 
 	int ret = __iccom_bind_xfer_device(&pdev->dev
 					, full_duplex_dev->iface
