@@ -3,6 +3,7 @@ from time import time
 from sysfs import *
 import json
 import os
+import threading
 
 # For debugging purposes, list everything with iccom in sysfs
 def print_iccom_sysfs_listing():
@@ -694,6 +695,9 @@ class IccomProc:
         self.outgoing_pkgs = [ iccom_package(0, bytearray()), ]
         self.tx_queue_lock = threading.RLock()
 
+        # count of latest sequentially received ok and empty data packages
+        self.last_rx_ok_no_data_pkgs_count = 0
+
     # @channel the channel to assign the handler to
     # @handler the method with (int channel, bytearray msg) arguments
     #   to handle the incoming messages, the handler will be called every time
@@ -722,7 +726,7 @@ class IccomProc:
         self.def_handler = handler
 
     # appends next empty package with proper ID to the outgoing package list
-    # REQIREMENT: tx_queue_lock is locked
+    # REQUIREMENT: tx_queue_lock is locked
     def __append_next_empty_package(self):
         pr = iccom_package_parse(self.outgoing_pkgs[-1], self.pedantic)
         next_id = (pr["package_sequence_id"] + 1) & 0xFF
@@ -787,6 +791,10 @@ class IccomProc:
         self.tx_queue_lock.release()
         return False
 
+    # Last sequentially received OK-and-empty data packages
+    def latest_ok_empty_pkgs_count(self):
+        return self.last_rx_ok_no_data_pkgs_count
+
     # handles the frame of the data from the other side
     # NOTE: assumes that the CURRENT XFER OUR DATA WAS ALREADY SENT OUT
     # @data_package_bytes the incoming to us wire data.
@@ -809,12 +817,14 @@ class IccomProc:
                 self.ack_pkg = iccom_nack_package()
                 print("IccomProc: got ack/nack frame (%s) while expecting data package"
                         % (data_package_bytes.hex()))
+                self.last_rx_ok_no_data_pkgs_count = 0
                 return self.ack_pkg
             
             # already processed
             if self.last_rcv_pkg_id == pr["package_sequence_id"]:
                 self.frame = self.FRAME_ACK
                 self.ack_pkg = iccom_ack_package()
+                self.last_rx_ok_no_data_pkgs_count = 0
                 return self.ack_pkg
 
             # all fine, process and deliver
@@ -834,6 +844,11 @@ class IccomProc:
                         print("IccomProc: dropping msg to ch %d, no one listens\n" % (ch,))
 
                     del(self.msgs[ch])
+            
+            if (len(pr["packets"]) == 0):
+                self.last_rx_ok_no_data_pkgs_count += 1
+            else:
+                self.last_rx_ok_no_data_pkgs_count = 0
 
             self.last_rcv_pkg_id = pr["package_sequence_id"]
             self.frame = self.FRAME_ACK

@@ -37,6 +37,7 @@ endif
 # Client drivers of the ICCom bus
 obj-$(CONFIG_BOSCH_ICCOM_SOCKETS) += src/iccom_socket_if.o
 obj-$(CONFIG_BOSCH_ICCOM_TTY) += src/iccom_tty.o
+obj-$(CONFIG_BOSCH_ICCOM_SOCKETCAN) += src/iccom_socketcan.o
 
 # Custom protocol aggregator drivers
 obj-$(CONFIG_BOSCH_ICCOM_EXAMPLE) += iccom-example.o

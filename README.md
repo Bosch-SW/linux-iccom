@@ -404,6 +404,10 @@ make test TEST_CONFIG_ONLY_MODULES=iccom_skif,iccom_tty
 
 # for example, to run iccom_tty tests only:
 make test TEST_CONFIG_ONLY_MODULES=iccom_tty
+
+# for effective testing of the DT handling you may
+# want to use the kernel version 6.9 and higher
+KVER=v6.9 make test TEST_CONFIG_ONLY_MODULES=iccom_socketcan,iccom_tty
 ```
 
 Also to make debugging iterations faster, you might want to reduce your
@@ -422,6 +426,7 @@ Available `TEST_CONFIG_ONLY_MODULES` members list:
 * `iccom`
 * `iccom_skif`
 * `iccom_tty`
+* `iccom_socketcan`
 
 ## Modules based testing inside kernel (more legacy approach)
 
@@ -945,7 +950,7 @@ Here it is the Device Tree configuration to create the ICCom TTY device.
 ## ICCom TTY creation via sysfs
 
 **NOTE:** the dynamic creation of the ICCom TTY is supported only with
-    kernel supporting dynamic Device Tree (>=v6.6)
+    kernel supporting dynamic Device Tree (>=v6.9)
 
 **NOTE:** for more detailed information you can consult the `test/iccom_tty_test.py`
 
@@ -1027,3 +1032,213 @@ screen /dev/ttyICCOM0 # to run session over ICCom TTY 0
 ```
 
 For the rest let the search for Linux TTY be with you.
+
+# Iccom SocketCAN (CAN) guide
+
+Sometimes there is a need to allow frontend (Linux in our case) to talk
+to the CAN (Controller Area Network) directly.
+
+The ICCom SocketCAN (Controller Area Network) driver provides a SocketCAN
+device on top of the ICCom transport.
+
+It allows Linux to talk with the CAN bus like it is attached directly
+to the Linux while still be firewalled and moderated by backend.
+
+For SocketCAN layer reference check the [SocketCAN manual](https://docs.kernel.org/networking/can.html).
+
+ICCom based SocketCAN device is defined and configured via Device Tree or
+via `/sys/class/iccom_can/create_iccom_can` file.
+
+## ICCom CAN creation via sysfs
+
+**NOTE:** the dynamic creation of the ICCom TTY is supported only with
+    kernel supporting dynamic Device Tree (>=v6.9)
+
+**NOTE:** for more detailed information you can consult the `test/iccom_socketcan_test.py`
+
+Run the following to create an ICCom SocketCAN device on top of the `iccom.0` ICCom
+device, using the `123` channel for control messages and `456` channel for data. 
+
+```
+echo -n "iccom.0:123:456" > /sys/class/iccom_can/create_iccom_can"
+```
+
+NOTE: if it doesn't work for any reason, pls check the dmesg output, it shall be helpful.
+
+In general it can be summarized as following:
+
+```
+echo -n "ICCOM_DEV_NAME:ICCOM_CHANNEL_FOR_CTL_MSGS:ICCOM_CHANNEL_FOR_DATA_MSGS" > /sys/class/iccom_can/create_iccom_can"
+```
+
+This will create the device at `/sys/devices/platform/iccom_can.ICCOM_DEV_NAME:ICCOM_CHANNEL_FOR_CTL_MSGS:ICCOM_CHANNEL_FOR_DATA_MSGS`.
+
+In example above the device location will be:
+  `/sys/devices/platform/iccom_can.iccom.0:123:456`.
+
+## ICCom CAN creation via Device Tree
+
+Device Tree node shall look like following example
+(note, all specific values below except "iccom_can" compatible
+value are example values and will change from setup to setup):
+
+```
+// Node name and label is up to you
+iccom_socketcan0: iccom_socketcan0 {
+    // Mandatory, driver selector, MUST be exactly this "iccom_can"
+    compatible = "iccom_can";
+    
+    // Mandatory, defines the ICCom device to use, in this case
+    // it is device given by the 'iccom0' DT node.
+    //
+    // NOTE: instead of linking by node-name you can link by device-name,
+    //    using a line similar to this one:
+    //          iccom_dev_name = "iccom.0";
+    //    where `iccom.0` the the target ICCom device name.
+    //
+    // NOTE: one OR another link must exist to establish the device.
+    iccom_dev = <&iccom0>;
+    
+    // Mandatory, selects the channel to use for commands and events.
+    // Normally one would just pick a random unoccupied channel.
+    ctl_channel = <21234>;
+
+    // Mandatory, selects the ICCom channel to use for data.
+    // Normally one would just pick a random unoccupied channel.
+    data_channel = <21235>;
+
+    // Optional, for how long (in milliseconds) to keep the TXed frames
+    // in the echo queue without TX confirmation before dropping them
+    // without confirmation.
+    //
+    // NOTE: 0 means "indefinitely"
+    // NOTE: non-confirmed packets stay in echo-TX queue, and if this
+    //    queue gets full, the TX operations get suspended.
+    // NOTE: non-confirmed-and-then-dropped packets will be counted as
+    //    tx-errors in device statistics.
+    //
+    // DEFAULT:
+    //    * when creating via sysfs: 1000ms
+    //    * when creating via Device Tree: 500ms
+    drop_echo_tx_frame_after_msec = <500>;
+
+    // Optional, timeout after which we treat an unanswered command as "lost"
+    // in milliseconds.
+    //
+    // DEFAULT:
+    //    * when creating via sysfs: 1000ms
+    //    * when creating via Device Tree: 300ms
+    cmd_timeout_msec = <300>;
+};
+```
+
+## ICCom CAN dynamical configuration
+
+ICCom CAN device allows one to configure some of its options dynamically.
+
+This configuration is done via sysfs.
+
+Here is the example of the ICCom CAN device node in sysfs:
+
+```
+"/sys/devices/platform/iccom_can.iccom.0:123:7654"
+```
+where `iccom.0` is a name of ICCom devce we were bound to,
+the `123` is the ICCom channel used to handle control messages,
+and the `7654` is the ICCom channel used to handle the data frames.
+
+A SocketCAN subfolder of the folder above shall look like following:
+```
+"/sys/devices/platform/iccom_can.iccom.0:123:7654/net/can0"
+```
+where `can0` denotes the name of the specific CAN device which is a part
+of our ICCom SocketCAN device (and it may vary from setup to setup).
+
+Under this folder you may find couple of files (among other) which
+are specific to the ICCom SocketCAN device:
+
+* `drop_echo_tx_frame_after_msec`
+* `cmd_timeout_msec`
+
+Both can be read and write and both are mapped to the same values as
+same-named entries of Device Tree.
+
+Full path examples:
+```
+"cat /sys/devices/platform/iccom_can.iccom.0:123:7654/net/can0/drop_echo_tx_frame_after_msec"
+"cat /sys/devices/platform/iccom_can.iccom.0:123:7654/net/can0/cmd_timeout_msec"
+```
+
+## ICCom CAN statistics
+
+One can get the CAN statistics using sysfs `statistics` dir in the
+CAN device folder. Here is the example:
+
+"cat /sys/devices/platform/iccom_can.iccom.0:123:7654/net/can0/statistics/rx_packets"
+
+or, say:
+"cat /sys/devices/platform/iccom_can.iccom.0:123:7654/net/can0/statistics/tx_bytes"
+
+## ICCom CAN backend implementation reference
+
+To have an idea of how the ICCom CAN backend implementation shall
+look like please consult the `iccom_socketcan_test.py` file, especially
+the `IccomSocketCan` class implementation (for startup and shutdown sequences) and the `test_socketcan_intensive_io` function and the `can_backend_data_ch_check_handler`
+inside of it especially.
+
+To summarize it very briefly here:
+
+* the CAN can frame format on-wire is described by:
+  `big_endian_can_frame_format = ">IB3x8s"`
+  in terms Python struct module notation (see [Python Struct module](https://docs.python.org/3/library/struct.html)) for more info.
+
+  ```
+  # '>I' -> big-endian unsigned int (4 bytes) -> can_id
+  # B -> unsigned char -> data (payload) size in bytes
+  # 3x -> 3 padding bytes
+  # 8s -> 8 bytes (useful) -> data (payload)
+  ```
+
+* those data frames are passed back and forth between the backend and the frontend
+  using the ICCom channel with number `data_channel` (as defined at device creation time).
+
+* the control messages have the on-wire format: "BBBB" in Python struct
+  module notation.
+  ```
+  # B -> unsigned char -> iccom_can_ctl_msg_type (see iccom_socketcan.c)
+  # B -> unsigned char -> p1 parameter (see iccom_socketcan.c)
+  # B -> unsigned char -> p2 parameter (see iccom_socketcan.c)
+  # B -> unsigned char -> p3 parameter (see iccom_socketcan.c)
+  ```
+  NOTE: p1, p2, p3 parameters interpretation depends on the message type.
+
+  Message types and workflows are described in details in the beginning
+  of `iccom_socketcan.c` file (the enums section).
+
+### ICCom CAN backend command workflow brief description
+
+* Frontend issues the control message of type `ICCOM_CAN_CTL_CMD`
+  over control channel (parameters interpretation depend on command type).
+* Backend must answer to this command with `ICCOM_CAN_CTL_CMD_RES`
+  over control channel (response code interpretation depend on command type).
+
+### ICCom CAN backend TX confirmation brief description
+
+* Backend sends control message with type `ICCOM_CAN_CTL_EV` (event)
+  over control channel, one of the parameters tells frontend
+  how many packets were actually sent into the physical CAN bus.
+  NOTE: this confirmation better to be reasonably aggregated,
+    for example "send confirmation every 20 packets or in 100ms,
+    whatever comes first".
+
+## ICCom CAN frontend (Linux) User Space view
+
+Applications wanting to use the ICCom SocketCAN driver may use the
+standard Linux SocketCAN interface to access the transport.
+
+For C application usage example please consult the
+[Linux SocketCAN documentation](https://docs.kernel.org/networking/can.html).
+
+For Python applications usage example you may want to check `test/iccom_socketcan_test.py`
+or [Python socket docs](https://docs.python.org/3/library/socket.html) (you need to check
+the examples section there).

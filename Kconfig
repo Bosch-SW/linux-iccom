@@ -35,6 +35,18 @@ config BOSCH_ICCOM_TTY
 
         If unsure, say N.
 
+config BOSCH_ICCOM_SOCKETCAN
+    tristate "The CAN bus over ICCom driver"
+    depends on BOSCH_ICCOM
+    default n
+    ---help---
+        The module allows a CAN device to be tunneled through
+        an ICCom, so the CAN device is represented by SocketCAN
+        interface on the "frontend" side while the actual device
+        is located on the "backend" side of the ICCom.
+
+        If unsure, say N.
+
 config BOSCH_ICCOM_TEST_MODULE
     bool "Build test module for Bosch ICCom driver"
     depends on BOSCH_ICCOM && BOSCH_FULL_DUPLEX_MIRROR_DEVICE

@@ -6,6 +6,7 @@ from iccom import iccom_version
 import iccom_test
 import iccom_skif_test
 import iccom_tty_test
+import iccom_socketcan_test
 from test_config import iccom_test_config
 
 def execute_command(command):
@@ -48,6 +49,7 @@ if __name__ == '__main__':
             , "/modules/fd_test_transport.ko"
             , "/modules/iccom_socket_if.ko"
             , "/modules/iccom_tty.ko"
+            , "/modules/iccom_socketcan.ko"
             ]):
 
         print("====== TEST INFO =========")
@@ -59,6 +61,7 @@ if __name__ == '__main__':
         tests.append(iccom_test.run_tests(iccom_test_config))
         tests.append(iccom_skif_test.run_tests(iccom_test_config))
         tests.append(iccom_tty_test.run_tests(iccom_test_config))
+        tests.append(iccom_socketcan_test.run_tests(iccom_test_config))
 
     for t in tests:
          t.print()

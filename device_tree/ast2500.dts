@@ -30,6 +30,13 @@
 			compatible = "fd_test_transport";
 	};
 
+	iccom_socketcan0: iccom_socketcan0 {
+			compatible = "iccom_can";
+			iccom_dev = <&iccom0>;
+			ctl_channel = <21234>;
+			data_channel = <21235>;
+	};
+
 	aliases {
 		i2c0 = &i2c0;
 		i2c1 = &i2c1;

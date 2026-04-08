@@ -86,6 +86,8 @@ class GeneralTest:
 
                 if not isinstance(mod_list, list):
                         return False
+                if len(mod_list) == 0:
+                        return False
                 if self.domain_name in mod_list:
                         return False
 

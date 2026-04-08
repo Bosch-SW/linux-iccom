@@ -25,6 +25,14 @@ RUN mkdir -p ${INITRAMFS_CHROOT_X86}/py_mods \
 RUN mkdir -p ${INITRAMFS_CHROOT_X86}/py_mods \
       && pip install "crc==7.1.0" --target "${INITRAMFS_CHROOT_X86}/py_mods"
 
+## prepare dedicated kernels for ICCom stack (with CAN bus + CAN bus Netlink enabled)
+RUN build_kernel.sh x86_64 \
+      CONFIG_OF_DYNAMIC=y CONFIG_OF_OVERLAY=y CONFIG_OF_FLATTREE=y \
+      CONFIG_CAN=y CONFIG_CAN_RAW=y CONFIG_CAN_DEV=y CONFIG_CAN_NETLINK=y
+RUN build_kernel.sh arm_64 \
+      CONFIG_OF_DYNAMIC=y CONFIG_OF_OVERLAY=y CONFIG_OF_FLATTREE=y \
+      CONFIG_CAN=y CONFIG_CAN_RAW=y CONFIG_CAN_DEV=y CONFIG_CAN_NETLINK=y
+
 # add only for the container, not for an image
 WORKDIR ${repo_path}
 COPY . .
@@ -37,13 +45,17 @@ RUN make -C ${kernel_source_dir_x86} M=${repo_path}     \
         CONFIG_ICCOM_VERSION=$(git rev-parse HEAD)      \
         CONFIG_BOSCH_FD_TEST_TRANSPORT=m                \
         CONFIG_BOSCH_ICCOM_SOCKETS=m                    \
-        CONFIG_BOSCH_ICCOM_TTY=m
+        CONFIG_BOSCH_ICCOM_TTY=m                        \
+        CONFIG_CAN_DEV=y                                \
+        CONFIG_CAN_NETLINK=y                            \
+        CONFIG_BOSCH_ICCOM_SOCKETCAN=m
 
 RUN mkdir -p ${INITRAMFS_CHROOT_X86}/modules            \
     && cp ${repo_path}/src/fd_test_transport.ko ${INITRAMFS_CHROOT_X86}/modules/   \
     && cp ${repo_path}/src/iccom.ko             ${INITRAMFS_CHROOT_X86}/modules/   \
     && cp ${repo_path}/src/iccom_socket_if.ko   ${INITRAMFS_CHROOT_X86}/modules/   \
-    && cp ${repo_path}/src/iccom_tty.ko         ${INITRAMFS_CHROOT_X86}/modules/
+    && cp ${repo_path}/src/iccom_tty.ko         ${INITRAMFS_CHROOT_X86}/modules/   \
+    && cp ${repo_path}/src/iccom_socketcan.ko   ${INITRAMFS_CHROOT_X86}/modules/
 
 # those scripts may be used by dependendant modules, so we keep them
 # in the iccom image (instead of iccom-test)
@@ -71,6 +83,7 @@ FROM iccom AS iccom-test-x86
 # * "iccom"
 # * "iccom_tty"
 # * "iccom_skif"
+# * "iccom_socketcan"
 ARG TEST_CONFIG_ONLY_MODULES
 
 ####### TEST BLOCK #######
@@ -79,7 +92,7 @@ ARG TEST_CONFIG_ONLY_MODULES
 #
 
 COPY test/test_config_base.py   /builds/python-test/test_config.py
-RUN echo "\n\niccom_test_config['TEST_MODULES'] = [${TEST_CONFIG_ONLY_MODULES},]\n" \
+RUN echo "\n\niccom_test_config['TEST_MODULES'] = [${TEST_CONFIG_ONLY_MODULES}]\n" \
             >> /builds/python-test/test_config.py \
       && echo "THE TEST CONFIG FILE:" \
       && cat /builds/python-test/test_config.py \
@@ -88,11 +101,13 @@ RUN echo "\n\niccom_test_config['TEST_MODULES'] = [${TEST_CONFIG_ONLY_MODULES},]
 COPY test/iccom_test.py             \
       test/iccom_skif_test.py       \
       test/iccom_tty_test.py        \
+      test/iccom_socketcan_test.py  \
       test/iccom_main.py            \
       /builds/python-test/
 RUN python-to-initramfs-x86 /builds/python-test/iccom_test.py \
       && python-to-initramfs-x86 /builds/python-test/iccom_skif_test.py \
       && python-to-initramfs-x86 /builds/python-test/iccom_tty_test.py \
+      && python-to-initramfs-x86 /builds/python-test/iccom_socketcan_test.py \
       && python-to-initramfs-x86 /builds/python-test/iccom_main.py
 
 RUN run-qemu-tests-x86
@@ -102,12 +117,12 @@ RUN run-qemu-tests-x86
 # ICCOM
 RUN grep "iccom_skif: PASS" /qemu_run_x86.log     \
       && grep "iccom: PASS" /qemu_run_x86.log     \
-      && grep "iccom_tty: PASS" /qemu_run_x86.log
+      && grep "iccom_tty: PASS" /qemu_run_x86.log \
+      && grep "iccom_socketcan: PASS" /qemu_run_x86.log
 
 FROM iccom-test-x86 AS iccom-test-x86-and-arm
 
 # ARM
-
 RUN make ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-      \
         -C ${kernel_source_dir_arm} M=${repo_path}      \
             CONFIG_BOSCH_ICCOM=m                        \
@@ -115,13 +130,17 @@ RUN make ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-      \
             CONFIG_ICCOM_VERSION=$(git rev-parse HEAD)  \
             CONFIG_BOSCH_FD_TEST_TRANSPORT=m            \
             CONFIG_BOSCH_ICCOM_SOCKETS=m                \
-            CONFIG_BOSCH_ICCOM_TTY=m
+            CONFIG_BOSCH_ICCOM_TTY=m                    \
+            CONFIG_CAN_DEV=y                            \
+            CONFIG_CAN_NETLINK=y                        \
+            CONFIG_BOSCH_ICCOM_SOCKETCAN=m
 
 RUN mkdir -p ${INITRAMFS_CHROOT_ARM}/modules            \
     && cp ${repo_path}/src/fd_test_transport.ko   ${INITRAMFS_CHROOT_ARM}/modules/  \
     && cp ${repo_path}/src/iccom.ko               ${INITRAMFS_CHROOT_ARM}/modules/  \
     && cp ${repo_path}/src/iccom_socket_if.ko     ${INITRAMFS_CHROOT_ARM}/modules/  \
-    && cp ${repo_path}/src/iccom_tty.ko           ${INITRAMFS_CHROOT_ARM}/modules/
+    && cp ${repo_path}/src/iccom_tty.ko           ${INITRAMFS_CHROOT_ARM}/modules/  \
+    && cp ${repo_path}/src/iccom_socketcan.ko     ${INITRAMFS_CHROOT_ARM}/modules/
 
 
 # Create the dtb file
@@ -131,23 +150,24 @@ RUN dtc -I dts -O dtb /builds/linux_arm/device_tree/ast2500.dts > /builds/linux_
 
 # Add shell Test
 RUN mkdir -p /builds/shell-tests
-COPY test/iccom_main.sh /builds/shell-tests
-RUN shell-to-initramfs-arm /builds/shell-tests/iccom_main.sh
-
-# Add shell Test
-RUN mkdir -p /builds/shell-tests
-COPY test/iccom_test.sh \
+COPY test/iccom_main.sh \
+            test/iccom_test.sh \
             test/iccom_tty_test.sh \
+            test/iccom_socketcan_test.sh \
      /builds/shell-tests
-RUN shell-to-initramfs-arm /builds/shell-tests/iccom_test.sh      \
-      && shell-to-initramfs-arm /builds/shell-tests/iccom_tty_test.sh
+RUN shell-to-initramfs-arm /builds/shell-tests/iccom_main.sh            \
+      && shell-to-initramfs-arm /builds/shell-tests/iccom_test.sh       \
+      && shell-to-initramfs-arm /builds/shell-tests/iccom_tty_test.sh   \
+      && shell-to-initramfs-arm /builds/shell-tests/iccom_socketcan_test.sh
 
 RUN run-qemu-tests-arm /builds/linux_arm/device_tree/ast2500.dtb
 
 # Check the expected results
 RUN grep "iccom_test_0.shell.tests: PASS" /qemu_run_arm.log \
       && grep "iccom_tty_test_tty_creation.shell.tests: PASS" /qemu_run_arm.log \
-      && grep "iccom_tty_test_basic_io.shell.tests: PASS" /qemu_run_arm.log
+      && grep "iccom_tty_test_basic_io.shell.tests: PASS" /qemu_run_arm.log \
+      && grep "iccom_socketcan_test_creation.shell.tests: PASS" /qemu_run_arm.log \
+      && grep "iccom_socketcan_test_module_inserted.shell.tests: PASS" /qemu_run_arm.log
 
 FROM iccom-test-x86-and-arm AS iccom-test-full
 
