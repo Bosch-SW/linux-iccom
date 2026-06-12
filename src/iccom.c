@@ -163,9 +163,27 @@
 //        time other side indicates an error.
 //
 // WIP:
-//      * verbosity levels smooth adjustment
 //
 // BACKLOG:
+//		* Power Management routines - minimal implementation: only needed
+//			to reset the last package ID to 0 to avoid loosing accidentally
+//			the package from the other side if it accidentally == to our
+//			last package ID.
+//
+//		* Sync message storage callbacks removal (which is guaranteed to return
+//		  only when the callback call, if one runs, is finished).
+//
+//		* NAPI transport operation support.
+//
+//		* Embedded acks dynamic protocol mode.
+//
+//		* Forward Error Correction and Group Ack dynamic protocol mode.
+//
+//		* Bus-like interface to the upper drivers (similar to other kernel
+// 			drivers model).
+//
+//
+//      * verbosity levels smooth adjustment
 //
 //      * allow socket callbacks definition hierarchy and mapping
 //        PER CHANNEL END:
