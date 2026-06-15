@@ -110,12 +110,14 @@ COPY test/sysfs.py                  \
       test/iccom.py                 \
       test/iccom_skif.py            \
       test/iccom_testenv.py         \
+      test/kernel_utils.py          \
       /builds/python-test/
 RUN python-to-initramfs-x86 /builds/python-test/sysfs.py \
       && python-to-initramfs-x86 /builds/python-test/general_test.py \
       && python-to-initramfs-x86 /builds/python-test/iccom.py \
       && python-to-initramfs-x86 /builds/python-test/iccom_skif.py \
-      && python-to-initramfs-x86 /builds/python-test/iccom_testenv.py
+      && python-to-initramfs-x86 /builds/python-test/iccom_testenv.py \
+      && python-to-initramfs-x86 /builds/python-test/kernel_utils.py
 
 # NOTE: Run the qemu tests with the main
 #       iccom variant

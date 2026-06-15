@@ -12,6 +12,8 @@ from iccom import *
 from iccom_test import *
 import stat
 
+from kernel_utils import KernelUtils
+
 # Defines ICCom TTY
 class IccomTty:
     def __init__(self, iccom_dev_name, iccom_ch, tty_number, read_timeout_s = 0.5):
@@ -19,30 +21,6 @@ class IccomTty:
         self.iccom_ch = iccom_ch
         self.tty_number = tty_number
         self.read_timeout_s = read_timeout_s
-
-    def get_kernel_version():
-
-        proc = subprocess.Popen(['uname', '-r'], stdin = subprocess.PIPE
-                                , stdout = subprocess.PIPE)
-        stdout, stderr = proc.communicate()
-        kernel_str =  stdout.decode("unicode_escape")
-
-        m = re.match(r"(?P<major>\d+)\.(?P<minor>\d+)\..*", kernel_str)
-
-        kernel_major_ver = int(m.group('major'))
-        kernel_minor_ver = int(m.group('minor'))
-
-        return (kernel_major_ver, kernel_minor_ver)
-
-    def dynamic_dt_supported():
-        kernel_ver = IccomTty.get_kernel_version()
-        kver = 1000 * kernel_ver[0] + kernel_ver[1]
-        return False if kver < 6 * 1000 + 6 else True
-
-    def ensure_dynamic_dt():
-        if not IccomTty.dynamic_dt_supported():
-             raise Exception("NOTE: Dynamic creation of ICCom TTY devices works only with"
-                   " kernels >= v6.6")
 
     def sysfs_dev_dir(self):
         return "/sys/class/tty/ttyICCOM%d" % (self.tty_number)
@@ -162,9 +140,9 @@ def test_tty_create(params, get_test_info=False):
             return { "test_description": "create iccom tty using sysfs request"
                         "note, can be run only on kernel starting v6.6"
                      , "test_id": "tty_create"
-                     , "applicable": IccomTty.dynamic_dt_supported() }
+                     , "applicable": KernelUtils.dynamic_dt_supported() }
 
-        IccomTty.ensure_dynamic_dt()
+        KernelUtils.ensure_dynamic_dt()
 
         with IccomTestEnv() as te:
             with IccomTty(te.get_one_iccom_name()
@@ -191,9 +169,9 @@ def test_tty_basic_write(params, get_test_info=False):
         if (get_test_info):
             return { "test_description": "create iccom tty and write message"
                      , "test_id": "tty_basic_write" 
-                     , "applicable": IccomTty.dynamic_dt_supported() }
+                     , "applicable": KernelUtils.dynamic_dt_supported() }
 
-        IccomTty.ensure_dynamic_dt()
+        KernelUtils.ensure_dynamic_dt()
 
         with IccomTestEnv() as te:
             with IccomTty(te.get_one_iccom_name()
@@ -221,9 +199,9 @@ def test_tty_basic_read(params, get_test_info=False):
             return { "test_description": "create iccom tty and read message"
                      , "test_id":  (params["test_id"] if "test_id" in params
                                    else "tty_basic_read")
-                     , "applicable": IccomTty.dynamic_dt_supported() }
+                     , "applicable": KernelUtils.dynamic_dt_supported() }
 
-        IccomTty.ensure_dynamic_dt()
+        KernelUtils.ensure_dynamic_dt()
 
         with IccomTestEnv() as te:
             with IccomTty(te.get_one_iccom_name()
@@ -258,9 +236,9 @@ def test_tty_multiple_read(params, get_test_info=False):
             return { "test_description": "create iccom tty and read many messages"
                      , "test_id": (params["test_id"] if "test_id" in params
                                    else "tty_multiple_read")
-                     , "applicable": IccomTty.dynamic_dt_supported() }
+                     , "applicable": KernelUtils.dynamic_dt_supported() }
 
-        IccomTty.ensure_dynamic_dt()
+        KernelUtils.ensure_dynamic_dt()
 
         with IccomTestEnv() as te:
             with IccomTty(te.get_one_iccom_name()
@@ -299,9 +277,9 @@ def test_tty_multiple_open_close_same_dev(params, get_test_info=False):
             return { "test_description": "multiple open&close of the same dev"
                      , "test_id": (params["test_id"] if "test_id" in params
                                    else "tty_multiple_reopen")
-                     , "applicable": IccomTty.dynamic_dt_supported() }
+                     , "applicable": KernelUtils.dynamic_dt_supported() }
 
-        IccomTty.ensure_dynamic_dt()
+        KernelUtils.ensure_dynamic_dt()
 
         with IccomTestEnv() as te:
             with IccomTty(te.get_one_iccom_name()
@@ -317,9 +295,9 @@ def test_tty_multiple_open_read_close_same_dev(params, get_test_info=False):
             return { "test_description": "multiple open&read&close of the same dev"
                      , "test_id": (params["test_id"] if "test_id" in params
                                    else "tty_multiple_reopen_and_read")
-                     , "applicable": IccomTty.dynamic_dt_supported() }
+                     , "applicable": KernelUtils.dynamic_dt_supported() }
 
-        IccomTty.ensure_dynamic_dt()
+        KernelUtils.ensure_dynamic_dt()
 
         with IccomTestEnv() as te:
             with IccomTty(te.get_one_iccom_name()
