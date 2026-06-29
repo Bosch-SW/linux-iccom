@@ -722,7 +722,8 @@ static const struct tty_port_operations ictty_tty_port_ops = {
 struct of_device_id iccom_tty_devices_id[] = {
 	{
 		.compatible = "iccom_tty",
-	}
+	},
+	{}
 };
 
 // The ICCom TTY platform device driver definition
