@@ -527,12 +527,6 @@ static ssize_t create_iccom_tty_store(
 		goto cleanup_dt_node;
 	}
 
-	ret = of_changeset_attach_node(&chgset, iccom_tty_node);
-	if (ret != 0) {
-		pr_err("iccom_tty: couldn't attach iccom_tty DT node");
-		goto cleanup_dt_node;
-	};
-
 	const u32 channel = iccom_ch;
 	ret = of_changeset_add_prop_u32_array(&chgset
 				    , iccom_tty_node, "channel", &channel, 1);
