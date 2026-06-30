@@ -21,10 +21,10 @@ class KernelUtils:
     def dynamic_dt_supported():
         kernel_ver = KernelUtils.get_kernel_version()
         kver = 1000 * kernel_ver[0] + kernel_ver[1]
-        return False if kver < 6 * 1000 + 6 else True
+        return False if kver < 6 * 1000 + 9 else True
 
     def ensure_dynamic_dt():
         if not KernelUtils.dynamic_dt_supported():
              raise Exception("NOTE: dynamic DT table required, it comes with"
-                   " kernels >= v6.6, while current kernel is older.")
+                   " kernels >= v6.9, while current kernel is older.")
 

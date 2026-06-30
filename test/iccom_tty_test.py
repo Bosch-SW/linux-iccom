@@ -138,7 +138,7 @@ def test_tty_create(params, get_test_info=False):
 
         if (get_test_info):
             return { "test_description": "create iccom tty using sysfs request"
-                        "note, can be run only on kernel starting v6.6"
+                        "note, can be run only on kernel starting v6.9"
                      , "test_id": "tty_create"
                      , "applicable": KernelUtils.dynamic_dt_supported() }
 

@@ -416,8 +416,12 @@ static struct attribute *iccom_tty_dev_attrs[] = {
 
 ATTRIBUTE_GROUPS(iccom_tty_dev);
 
-// The dynamic node addition was added in v6.6 kernel.
-#if defined(CONFIG_OF_DYNAMIC) && LINUX_VERSION_CODE >= KERNEL_VERSION(6,6,0)
+// The dynamic node handling works starting from v6.9 kernel.
+//// TODO: probably earlier, but in v6.6 kernel it adds nodes,
+////	   	but has no reaction on the new DT node insertion,
+////		at least it works in v6.9.
+#if defined(CONFIG_OF_DYNAMIC) && defined(CONFIG_OF_OVERLAY) \
+	&& LINUX_VERSION_CODE >= KERNEL_VERSION(6,9,0)
 
 // When triggered by write from user land, creates new ICCom TTY
 // platform device, bound to the given ICCom and channel.
@@ -593,7 +597,8 @@ static ssize_t create_iccom_tty_store(
 		, const char *buf, size_t count)
 {
 	pr_err("iccom_tty: sorry, kernel compiled without dynamic DT support"
-			" (v6.6 kernel minimum needed and CONFIG_OF_DYNAMIC is set needed):"
+			" (v6.9 kernel minimum needed and CONFIG_OF_DYNAMIC"
+			" and CONFIG_OF_OVERLAY are to be set):"
 			" can not create new iccom_tty node.");
 	return -ENOTSUPP;
 }
@@ -601,8 +606,12 @@ static ssize_t create_iccom_tty_store(
 static CLASS_ATTR_WO(create_iccom_tty);
 
 
-// The dynamic node addition was added in v6.6 kernel.
-#if defined(CONFIG_OF_DYNAMIC) && LINUX_VERSION_CODE >= KERNEL_VERSION(6,6,0)
+// The dynamic node handling works starting from v6.9 kernel.
+//// TODO: probably earlier, but in v6.6 kernel it adds nodes,
+////	   	but has no reaction on the new DT node insertion,
+////		at least it works in v6.9.
+#if defined(CONFIG_OF_DYNAMIC) && defined(CONFIG_OF_OVERLAY) \
+		&& LINUX_VERSION_CODE >= KERNEL_VERSION(6,9,0)
 //// @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ END
 //
 static ssize_t remove_iccom_tty_store(
@@ -666,7 +675,8 @@ static ssize_t remove_iccom_tty_store(
 		, const char *buf, size_t count)
 {
 	pr_err("iccom_tty: sorry, kernel compiled without dynamic DT support"
-			" (v6.6 kernel minimum needed and CONFIG_OF_DYNAMIC is set needed):"
+			" (v6.9 kernel minimum needed and CONFIG_OF_DYNAMIC and "
+			"CONFIG_OF_OVERLAY are to be set):"
 			" can not remove iccom_tty node.");
 	return -ENOTSUPP;
 }
