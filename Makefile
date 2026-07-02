@@ -25,6 +25,11 @@ DOCKER_OUT_TAG ?= config_${DOCKER_OUT_CONFIG_HASH}
 # dedicated under-development module. If blank, all tests will be run.
 TEST_CONFIG_ONLY_MODULES ?= ""
 
+# if set to 'y' then the test run will finish by entering the
+# interactive shell inside of the QEMU
+# TODO: to implement
+INTERACTIVE_RUN ?= ""
+
 # NOTE: don't change this unless you're sure what you're doing
 #	cause by this tag the dependent components refer to the current
 #	component

@@ -37,6 +37,15 @@ RUN build_kernel.sh arm_64 \
 WORKDIR ${repo_path}
 COPY . .
 
+### TODO: everything after and including the big COPY above shall be
+#       run as a docker container:
+#       * we copy the src tree into the container
+#       * we launch the container and run build inside
+#       * so image is not recreated every time we build, just
+#         only container runs
+#       * this will allow to run QEMU with tty attached and thus
+#         in interactive mode, so any issues can be debugged inplace.
+
 ##  ICCom & Full Duplex Test Transport Test Build
 # x86
 RUN make -C ${kernel_source_dir_x86} M=${repo_path}     \
