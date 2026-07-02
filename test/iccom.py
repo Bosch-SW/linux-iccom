@@ -2,6 +2,13 @@ from crc import Calculator, Crc32
 from time import time
 from sysfs import *
 import json
+import os
+
+# For debugging purposes, list everything with iccom in sysfs
+def print_iccom_sysfs_listing():
+    print("------------------------- iccom entries in sysfs")
+    os.system("find /sys -name \"*iccom*\"")
+    print("------------------------- end (iccom entries in sysfs)")
 
 # Create an iccom devices and propagate
 # the error expectations
