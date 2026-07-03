@@ -725,9 +725,7 @@ class IccomProc:
     #
     # RETURN: 0 if all fine, <0 error;
     def send_msg(self, channel, msg):
-        # if we're already on the ack frame we can not update the first
-        # package in line (it was just sent already)
-        if self.frame == self.FRAME_ACK and len(self.outgoing_pkgs) == 1:
+        if len(self.outgoing_pkgs) <= 1:
             self.__append_next_empty_package()
 
         # NOTE: important: m is a deep copy of msg
@@ -753,8 +751,11 @@ class IccomProc:
 
     # RETURNS: if has the package data to be sent
     def has_data_to_send(self):
-        pr = iccom_package_parse(self.outgoing_pkgs[0], self.pedantic)
-        return pr["package_payload_size"] > 0
+        for pkg in self.outgoing_pkgs:
+            pr = iccom_package_parse(pkg, self.pedantic)
+            if (pr["package_payload_size"] > 0):
+                return True
+        return False
 
     # handles the frame of the data from the other side
     # NOTE: assumes that the CURRENT XFER OUR DATA WAS ALREADY SENT OUT
@@ -869,7 +870,8 @@ class IccomProc:
 
         # how many frames we need at worst
         max_bytes_per_pkg = iccom_package_payload_size(package_size_bytes) - iccom_packet_header_size()
-        max_data_size = max(len(i2w_msg_bytes), len(w2i_msg_bytes))
+        max_data_size = max(0 if i2w_msg_bytes is None else len(i2w_msg_bytes)
+                            , 0 if w2i_msg_bytes is None else len(w2i_msg_bytes))
         data_frames = (max_data_size  + (max_bytes_per_pkg - 1)) / max_bytes_per_pkg + 1
         max_frames_run = 2 * data_frames + 2
         if max_frames is not None:
@@ -881,7 +883,7 @@ class IccomProc:
             frame = 0
             while (frame < max_frames_run):
                 # actual wire xfer
-                incoming_data = do_wire_xfer(to_send_out)
+                incoming_data = do_wire_xfer(iccom_dev, to_send_out, None, None)
 
                 good = (to_send_out == iccom_ack_package()
                         and incoming_data == iccom_ack_package())
