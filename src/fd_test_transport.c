@@ -910,6 +910,12 @@ static ssize_t transport_RW_show(
 		return -EINVAL;
 	}
 
+#if FD_TT_VERBOSITY >= 5
+	print_hex_dump(KERN_INFO, FD_TT_LOG_PREFIX"TX (driver -> test transport) data: "
+			, 0, 16, 1, (uint8_t*)xfer_device->xfer.data_tx
+			, xfer_device->xfer.size_bytes, true);
+#endif
+
 	// Perform the next xfer exchange
 	fd_tt_trigger_data_exchange(xfer_device);
 
