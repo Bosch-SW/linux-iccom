@@ -6892,6 +6892,22 @@ static void iccom_remove(struct platform_device *pdev)
 };
 #undef ICCOM_REMOVE_RET
 
+// While it is not mandatory, we'd better pause the communication
+// after the 'ACK' frame. So the after-resume starts fresh with
+// new data xfer.
+static int __maybe_unused iccom_suspend(struct device *dev)
+{
+	return 0;
+}
+
+static int __maybe_unused iccom_resume(struct device *dev)
+{
+	return 0;
+}
+
+static SIMPLE_DEV_PM_OPS(iccom_pm_ops, iccom_suspend, iccom_resume);
+
+
 // The ICCom driver compatible definition for
 // matching the driver to devices available
 //
@@ -6918,7 +6934,8 @@ struct platform_driver iccom_driver = {
 		.owner = THIS_MODULE,
 		.name = "iccom",
 		.of_match_table = iccom_driver_id,
-		.dev_groups = iccom_dev_groups
+		.dev_groups = iccom_dev_groups,
+		.pm = &iccom_pm_ops
 	}
 };
 
