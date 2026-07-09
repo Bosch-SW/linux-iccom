@@ -1675,7 +1675,7 @@ static inline void __iccom_package_set_id(
 }
 
 // Helper. Gets the package ID. See @iccom_package description.
-static inline uint8_t __iccom_package_get_id(struct iccom_package *package)
+static inline uint8_t __iccom_package_get_id(const struct iccom_package *package)
 {
 	return (uint8_t)(*(package->data
 			+ ICCOM_PACKAGE_PAYLOAD_DATA_LENGTH_FIELD_SIZE_BYTES));
