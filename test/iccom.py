@@ -614,6 +614,14 @@ def package_append_msg(package_data, channel, msg, force_max=True):
 
     p_pr = iccom_package_parse(package_data, pedantic=True)
 
+    if p_pr["type"] == "ack":
+        raise RuntimeError("attempt to append data to 'ack' package!")
+    if p_pr["type"] == "nack":
+        raise RuntimeError("attempt to append data to 'nack' package!")
+    if p_pr["type"] == "broken":
+        raise RuntimeError("Append data failed due to the broken package!"
+                 " The package parsing result: %s" % (str(p_pr)))
+
     free = p_pr["package_free_size"]
     # if we can not append the data efficiently (at least 50% of useful data)
     # then just tell, we can't 
