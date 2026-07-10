@@ -692,6 +692,7 @@ class IccomProc:
         # the outgoing package to be sent on the next data frame
         # NOTE: never empty, first package is to be sent upon xfer
         self.outgoing_pkgs = [ iccom_package(0, bytearray()), ]
+        self.tx_queue_lock = threading.RLock()
 
     # @channel the channel to assign the handler to
     # @handler the method with (int channel, bytearray msg) arguments
@@ -721,6 +722,7 @@ class IccomProc:
         self.def_handler = handler
 
     # appends next empty package with proper ID to the outgoing package list
+    # REQIREMENT: tx_queue_lock is locked
     def __append_next_empty_package(self):
         pr = iccom_package_parse(self.outgoing_pkgs[-1], self.pedantic)
         next_id = (pr["package_sequence_id"] + 1) & 0xFF
@@ -733,6 +735,8 @@ class IccomProc:
     #
     # RETURN: 0 if all fine, <0 error;
     def send_msg(self, channel, msg):
+        self.tx_queue_lock.acquire()
+
         if len(self.outgoing_pkgs) <= 1:
             self.__append_next_empty_package()
 
@@ -744,12 +748,27 @@ class IccomProc:
             if (len(m) > 0):
                 self.__append_next_empty_package()
 
+        self.tx_queue_lock.release()
+
+    # number of packages in the TX queue
+    # NOTE: the minimal size is 1, because we have to have a default
+    #       package to be send-ready if other side initiates the xfer.
+    def tx_queue_size(self):
+        self.tx_queue_lock.acquire()
+        res = len(self.outgoing_pkgs)
+        self.tx_queue_lock.release()
+        return res
+
     # RETURNS: the currently outgoing wire data, can be: ack / nack / data
     def get_curr_out(self):
+        self.tx_queue_lock.acquire()
+        res = None
         if self.frame == self.FRAME_DATA:
-            return self.outgoing_pkgs[0]
+            res = self.outgoing_pkgs[0]
         else:
-            return self.ack_pkg
+            res = self.ack_pkg
+        self.tx_queue_lock.release()
+        return res
 
     # Tells what type is current outgoing data and what is expectation
     # of the incoming data.
@@ -759,10 +778,13 @@ class IccomProc:
 
     # RETURNS: if has the package data to be sent
     def has_data_to_send(self):
+        self.tx_queue_lock.acquire()
         for pkg in self.outgoing_pkgs:
             pr = iccom_package_parse(pkg, self.pedantic)
             if (pr["package_payload_size"] > 0):
+                self.tx_queue_lock.release()
                 return True
+        self.tx_queue_lock.release()
         return False
 
     # handles the frame of the data from the other side
@@ -771,6 +793,7 @@ class IccomProc:
     #
     # RETURNS: what needs to be send to the wire FOR THE NEXT FRAME
     def process_xfer(self, data_package_bytes):
+
         pr = iccom_package_parse(data_package_bytes, self.pedantic)
 
         if pr["type"] == "broken":
@@ -833,9 +856,12 @@ class IccomProc:
 
         self.frame = self.FRAME_DATA
         self.ack_pkg = None
+
+        self.tx_queue_lock.acquire()
         if (len(self.outgoing_pkgs) == 1):
             self.__append_next_empty_package()
         del(self.outgoing_pkgs[0])
+        self.tx_queue_lock.release()
 
         return self.get_curr_out()
 
