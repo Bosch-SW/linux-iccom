@@ -9,8 +9,8 @@ ARG DOCKER_IN_TAG
 FROM ${DOCKER_SERVER}/bosch-linux-full-duplex-interface:${DOCKER_IN_TAG} AS iccom
 
 # Base (default) version
-ARG kernel_source_dir_x86=/repos/linux_x86/
-ARG kernel_source_dir_arm=/repos/linux_arm/
+ARG kernel_source_dir_x86=/repos/linux_x86_64/
+ARG kernel_source_dir_arm=/repos/linux_arm_64/
 
 ENV repo_path=/repos/linux-iccom
 RUN rm -rf ${repo_path} && mkdir -p ${repo_path}
