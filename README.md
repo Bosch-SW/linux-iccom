@@ -395,6 +395,34 @@ KVER=v6.1 make test
 KVER=v6.9 make test
 ```
 
+Also, there is an option to run only selected modules tests,
+use the `TEST_CONFIG_ONLY_MODULES` variable to list the modules
+to run tests for, like in these examples:
+```sh
+# for example, to run iccom_skif and iccom_tty tests only:
+make test TEST_CONFIG_ONLY_MODULES=iccom_skif,iccom_tty
+
+# for example, to run iccom_tty tests only:
+make test TEST_CONFIG_ONLY_MODULES=iccom_tty
+```
+
+Also to make debugging iterations faster, you might want to reduce your
+architecture to x86 only while active development phase, then use
+`test_x86` target instead of `test` target in make:
+
+```sh
+# for example, to run iccom_skif tests only and work only with x86 arch:
+make test_x86 TEST_CONFIG_ONLY_MODULES=iccom_skif
+
+# and the command with the same result:
+make test_short TEST_CONFIG_ONLY_MODULES=iccom_skif
+```
+
+Available `TEST_CONFIG_ONLY_MODULES` members list:
+* `iccom`
+* `iccom_skif`
+* `iccom_tty`
+
 ## Modules based testing inside kernel (more legacy approach)
 
 ICCom comes with two dedicated testing modules which provide quite

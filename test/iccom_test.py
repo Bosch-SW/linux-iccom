@@ -684,8 +684,8 @@ def iccom_big_messages_snd(params, get_test_info=False):
 
 class IccomTester(GeneralTest):
 
-    def __init__(self, skip_list=None, run_list=None):
-        super(IccomTester, self).__init__("iccom", skip_list, run_list)
+    def __init__(self, config=None, skip_list=None, run_list=None):
+        super(IccomTester, self).__init__("iccom", skip_list, run_list, config=config)
 
     def run_tests(self):
 
@@ -722,7 +722,7 @@ class IccomTester(GeneralTest):
         self.test(iccom_big_messages_rcv, {})
         self.test(iccom_big_messages_snd, {})
 
-def run_tests():
+def run_tests(test_config):
      
     # tester = IccomTester(skip_list=[
     #     "iccom_tests_sanity_check"
@@ -737,7 +737,7 @@ def run_tests():
     #     , "initial_package"
     #    ], run_list=["idle_tx_package_policy.set_get_default"])
 
-    tester = IccomTester()
+    tester = IccomTester(config=test_config)
 
     tester.run_tests()
 

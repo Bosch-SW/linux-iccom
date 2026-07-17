@@ -334,8 +334,8 @@ def test_tty_multiple_open_read_close_same_dev(params, get_test_info=False):
 
 class IccomTtyTester(GeneralTest):
 
-        def __init__(self, skip_list=None):
-                super(IccomTtyTester, self).__init__("iccom_tty", skip_list)
+        def __init__(self, config=None, skip_list=None, run_list=None):
+                super(IccomTtyTester, self).__init__("iccom_tty", skip_list, run_list, config=config)
 
         # Runs all the iccom socket tests
         def run_tests(self):
@@ -420,7 +420,7 @@ class IccomTtyTester(GeneralTest):
                             , "test_id": "test_tty_reopen_and_read"
                         })
 
-def run_tests():
+def run_tests(test_config):
 
         tester = IccomTtyTester(skip_list=[
         #    "tty_create"
@@ -433,7 +433,8 @@ def run_tests():
         #    , "test_tty_basic_read_30chars"
         #    , "test_tty_basic_read_40chars"
         #    , "test_tty_basic_read_100msgs_up_to_40chars_with_nl"
-        ])
+        ],
+        config=test_config)
 
         tester.run_tests()
 

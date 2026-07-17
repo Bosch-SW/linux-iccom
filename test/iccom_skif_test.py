@@ -770,8 +770,8 @@ def test_iccom_skif_routing_primitive(params, get_test_info=False):
 
 class IccomSkifTester(GeneralTest):
 
-        def __init__(self, skip_list=None, run_list=None):
-                super(IccomSkifTester, self).__init__("iccom_skif", skip_list, run_list)
+        def __init__(self, config=None, skip_list=None, run_list=None):
+                super(IccomSkifTester, self).__init__("iccom_skif", skip_list, run_list, config=config)
 
         # Runs all the iccom socket tests
         def run_tests(self):
@@ -1256,7 +1256,7 @@ class IccomSkifTester(GeneralTest):
                         })
 
 
-def run_tests():
+def run_tests(test_config):
         #tester = IccomSkifTester(skip_list= [
         # "test_try_changing_protocol_family_after_initialization"
         # , "iccom_sk_data_comm_with_transport_level_simple_small_msg.python"
@@ -1323,7 +1323,7 @@ def run_tests():
         #    , "iccom_skif_routing_primitive.1to_6up_4down_and_same_extra_rule_100_cycles"
         #])
 
-        tester = IccomSkifTester()
+        tester = IccomSkifTester(config=test_config)
 
         tester.run_tests()
 

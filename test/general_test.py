@@ -3,12 +3,13 @@ import traceback
 
 class GeneralTest:
 
-        def __init__(self, domain_name, skip_list=None, run_list=None):
+        def __init__(self, domain_name, skip_list=None, run_list=None, config=None):
                 self.tests = {}
                 self.skip_tests_list = [] if skip_list is None else skip_list
                 self.run_tests_list = run_list
                 self.domain_name = domain_name
                 self.default_test_id = 1
+                self.config = config
 
         def print(self, color=True):
                 REDC = "\033[91m"
@@ -73,6 +74,23 @@ class GeneralTest:
                         failed += 1 if test_info["result"] == False else 0
                 return failed
 
+        def module_disabled(self):
+                if self.config is None:
+                        return False
+                if not isinstance(self.config, dict):
+                        return False
+                if "TEST_MODULES" not in self.config:
+                        return False
+
+                mod_list = self.config["TEST_MODULES"]
+
+                if not isinstance(mod_list, list):
+                        return False
+                if self.domain_name in mod_list:
+                        return False
+
+                return True
+
         # Launches the test given by the callable @test_sequencescription:
         #       iccom sk -> send data to iccom
         # @test_sequence can run in two modes
@@ -98,7 +116,8 @@ class GeneralTest:
                     return
 
                 if ((test_id in self.skip_tests_list)
-                        or (self.run_tests_list is not None and test_id not in self.run_tests_list)):
+                        or (self.run_tests_list is not None and test_id not in self.run_tests_list)
+                        or self.module_disabled()):
                     print("%s: SKIPPED" % (test_id,))
                     self.append_report(test_id, None)
                     return

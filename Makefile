@@ -20,11 +20,17 @@ DOCKER_IN_TAG ?= config_${DOCKER_IN_CONFIG_HASH}
 DOCKER_OUT_CONFIG_HASH ?= ${DOCKER_IN_CONFIG_HASH}
 DOCKER_OUT_TAG ?= config_${DOCKER_OUT_CONFIG_HASH}
 
+# While development, set this to one or list (in python notation) of
+# module names (see docker file for available options) to test only
+# dedicated under-development module. If blank, all tests will be run.
+TEST_CONFIG_ONLY_MODULES ?= ""
+
 # NOTE: don't change this unless you're sure what you're doing
 #	cause by this tag the dependent components refer to the current
 #	component
 TARGET_STAGE = iccom
-TEST_TARGET_STAGE = iccom-test
+TEST_TARGET_FULL_STAGE = iccom-test-full
+TEST_TARGET_X86_STAGE = iccom-test-x86
 
 # ${1} the target docker stage to reach
 # ${2}: the path (name) for the newly created Docker image
@@ -33,6 +39,7 @@ define docker_build
 	cd $$PWD && docker build                                      \
 					--build-arg DOCKER_IN_TAG=${DOCKER_IN_TAG}    \
 					--build-arg DOCKER_SERVER=${DOCKER_SERVER}    \
+					--build-arg TEST_CONFIG_ONLY_MODULES=${TEST_CONFIG_ONLY_MODULES} \
 					--tag "${2}:${3}"                             \
 					--target ${1}                                 \
 					--progress=plain                              \
@@ -40,7 +47,7 @@ define docker_build
 		&& echo "docker-image: \033[0;32mOK\033[0m"
 endef
 
-.PHONY: test docker-image
+.PHONY: test docker-image docker-image testall test_x86 test_short
 
 # Creates the ICCom & Full Duplex Test Transport Test Build
 default:
@@ -91,7 +98,13 @@ docker-image:
 
 # test if the image is really working
 test: docker-image
-	$(call docker_build, ${TEST_TARGET_STAGE},${TEST_TARGET_STAGE},${DOCKER_OUT_TAG})
+	$(call docker_build, ${TEST_TARGET_FULL_STAGE},${TEST_TARGET_FULL_STAGE},${DOCKER_OUT_TAG})
+
+test_x86: docker-image
+	$(call docker_build, ${TEST_TARGET_X86_STAGE},${TEST_TARGET_X86_STAGE},${DOCKER_OUT_TAG})
+
+test_short:
+	$(MAKE) test_x86
 
 # test for supported/relevant kernel versions
 testall:
@@ -104,7 +117,8 @@ testall:
 # and all dangling images as well
 clean-docker-images:
 	docker rmi ${TARGET_STAGE} --force
-	docker rmi ${TEST_TARGET_STAGE} --force
+	docker rmi ${TEST_TARGET_FULL_STAGE} --force
+	docker rmi ${TEST_TARGET_X86_STAGE} --force
 	docker image prune --force
 	docker system prune --force
 
