@@ -830,6 +830,10 @@ struct iccom_message_storage_channel
 //          data writing/copying unlocked.
 //          (this implies that consumer guarantees that no concurrent
 //          calls to the same channel will happen)
+// @current_delivery_channel tracks the current delivery channel (which
+//      callback is being processed right now).
+//      -1: means "no delivery active,
+//      >=0: indicates the channel number which is being handled now.
 // @iccom pointer to corresponding iccom_dev structure.
 // @message_ready_global_callback {NULL || valid callback pointer}
 //      points to the consumer global callback, which is called every
@@ -845,6 +849,7 @@ struct iccom_message_storage
 
 	struct list_head channels_list;
 	struct mutex lock;
+    int current_delivery_channel;
 
 	iccom_msg_ready_callback_ptr_t message_ready_global_callback;
 	void *global_consumer_data;
@@ -2724,6 +2729,8 @@ static int __iccom_msg_storage_pass_channel_to_consumer(
 		if (!__iccom_message_is_ready(msg)) {
 			continue;
 		}
+
+        storage->current_delivery_channel = channel_rec->channel;
 		mutex_unlock(&storage->lock);
 
 		count++;
@@ -2748,6 +2755,7 @@ static int __iccom_msg_storage_pass_channel_to_consumer(
 		}
 
 		mutex_lock(&storage->lock);
+        storage->current_delivery_channel = -1;
 		// removing notified message from the storage
 		struct iccom_message *prev;
 		prev = container_of(msg->list_anchor.prev
@@ -3520,6 +3528,11 @@ int iccom_msg_storage_append_data_to_message(
 //      the channel to install the callback; if equals to
 //      ICCOM_ANY_CHANNEL_VALUE then callback is installed
 //      as global callback for the whole storage.
+// @sync if set to true, then the callback is set only when the possible
+//      delivery is completed. In case of setting callback to NULL
+//      the @sync set means that after return from
+//      iccom_msg_storage_set_channel_callbackit(...) is guaranteed that
+//      the callback operation is finished and will not run anymore.
 //
 // CONCURRENCE: thread safe
 //
@@ -3531,7 +3544,8 @@ static int iccom_msg_storage_set_channel_callback(
 		struct iccom_message_storage *storage
 		, unsigned int channel
 		, iccom_msg_ready_callback_ptr_t message_ready_callback
-		, void *consumer_data)
+		, void *consumer_data
+        , const bool sync)
 {
 #ifdef ICCOM_DEBUG
 	ICCOM_MSG_STORAGE_CHECK_STORAGE("", return -ENODEV);
@@ -3552,6 +3566,13 @@ static int iccom_msg_storage_set_channel_callback(
 	}
 
 	mutex_lock(&storage->lock);
+
+    if (sync) {
+        while (storage->current_delivery_channel > 0) {
+            mutex_unlock(&storage->lock);
+            mutex_lock(&storage->lock);
+        }
+    }
 
 	int res = 0;
 	struct iccom_message_storage_channel *channel_rec
@@ -3577,16 +3598,19 @@ finalize:
 }
 
 // Resets the channel callback.
+// @sync if set to true, guarantees that the callback is exited
+//      before the method returns.
 // RETURNS:
 //      0: on success
 //      <0: negated error code
 __maybe_unused
 static inline int iccom_msg_storage_reset_channel_callback(
 		struct iccom_message_storage *storage
-		, unsigned int channel)
+		, unsigned int channel
+        , const bool sync)
 {
 	return iccom_msg_storage_set_channel_callback(storage
-			, channel, NULL, NULL);
+			, channel, NULL, NULL, sync);
 }
 
 // Gets the channel callback.
@@ -3720,6 +3744,8 @@ static int iccom_msg_storage_init(
 	storage->global_consumer_data = NULL;
 	storage->iccom = container_of(storage
 				, struct iccom_dev_private, rx_messages)->iccom;
+
+    storage->current_delivery_channel = -1;
 	return 0;
 }
 
@@ -5165,7 +5191,7 @@ int iccom_set_channel_callback(struct iccom_dev *iccom
 	return iccom_msg_storage_set_channel_callback(
 			&iccom->p->rx_messages, channel
 			, message_ready_callback
-			, consumer_data);
+			, consumer_data, false);
 }
 
 // API
@@ -5199,7 +5225,41 @@ int iccom_remove_channel_callback(struct iccom_dev *iccom
 		return -EINVAL;
 	}
 	return iccom_msg_storage_reset_channel_callback(
-			&iccom->p->rx_messages, channel);
+			&iccom->p->rx_messages, channel, false);
+}
+
+// API
+//
+// Sync removal of the channel callback.
+//
+// @iccom {valid ptr} device to work with
+// @channel {valid channel number | ICCOM_ANY_CHANNEL_VALUE}
+//      the channel to remove the callback; if equals to
+//      ICCOM_ANY_CHANNEL_VALUE then global callback is
+//      removed;
+//      NOTE: if no callback defined for the channel,
+//          its messages are simply discarded.
+//
+// RETURNS:
+//      0: on success
+//      <0: negated error code
+__maybe_unused
+int iccom_remove_channel_callback_sync(struct iccom_dev *iccom
+		, unsigned int channel)
+{
+	ICCOM_CHECK_DEVICE("no device provided", return -ENODEV);
+	ICCOM_CHECK_DEVICE_PRIVATE("broken device data", return -EINVAL);
+	ICCOM_CHECK_XFER_DEVICE("broken xfer device", return -ENODEV);
+	ICCOM_CHECK_CHANNEL("bad channel", return -EBADSLT);
+	ICCOM_CHECK_CLOSING("will not invoke", return -EBADFD);
+	if (channel == ICCOM_CTL_CHANNEL) {
+		iccom_err("channel %d is reserved for iccom internal ctl messages"
+				  " so, can not remove it's callback"
+				  , ICCOM_CTL_CHANNEL);
+		return -EINVAL;
+	}
+	return iccom_msg_storage_reset_channel_callback(
+			&iccom->p->rx_messages, channel, true);
 }
 
 // API
@@ -5514,7 +5574,7 @@ int iccom_init(struct iccom_dev *iccom, struct platform_device *pdev)
 
 	if (iccom_msg_storage_set_channel_callback(
 			&iccom->p->rx_messages, ICCOM_CTL_CHANNEL
-			, __iccom_ctl_msg_handler , iccom) < 0) {
+			, __iccom_ctl_msg_handler , iccom, false) < 0) {
 		iccom_err("Could not register ctl channel clbk.");
 		goto free_msg_storage;
 	}
@@ -5573,7 +5633,7 @@ free_pkg_storage:
 	__iccom_free_packages_storage(iccom);
 unregister_ctl_msgs_handler:
 	iccom_msg_storage_reset_channel_callback(
-		&iccom->p->rx_messages, ICCOM_CTL_CHANNEL);
+		&iccom->p->rx_messages, ICCOM_CTL_CHANNEL, true);
 free_msg_storage:
 	iccom_msg_storage_free(&iccom->p->rx_messages);
 free_private:
@@ -5719,6 +5779,7 @@ EXPORT_SYMBOL(iccom_post_message);
 EXPORT_SYMBOL(iccom_flush);
 EXPORT_SYMBOL(iccom_set_channel_callback);
 EXPORT_SYMBOL(iccom_remove_channel_callback);
+EXPORT_SYMBOL(iccom_remove_channel_callback_sync);
 EXPORT_SYMBOL(iccom_get_channel_callback);
 EXPORT_SYMBOL(iccom_read_message);
 EXPORT_SYMBOL(iccom_print_statistics);
