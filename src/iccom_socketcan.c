@@ -1,4 +1,3 @@
-/////////////////////////////////////////////////////////////////////////////////////  BEGIN
 /*
  * This file defines the ICCom bus based CAN driver to enable the
  * SocketCAN interface on top of the ICCom stack.
@@ -1695,8 +1694,10 @@ static struct platform_device *iccan_iccom_pdev_from_dt(
         if (IS_ERR_OR_NULL(dev)) {
             dev_err(&pdev->dev, "unable to find iccom device given by"
                     " 'iccom_dev_name' property: %s\n", iccom_name);
+            iccom_name = NULL;
             return NULL;
         }
+        iccom_name = NULL;
 
         iccom_pdev = to_platform_device(dev);
         return iccom_pdev;
@@ -1710,7 +1711,7 @@ static struct platform_device *iccan_iccom_pdev_from_dt(
 }
 
 // Initializes the remote command structure to defaults.
-static void iccom_can_init_cmd_struct(
+static void iccom_can_cmd_struct_init(
 		struct net_device *ndev)
 {
 	struct iccom_can_priv *priv = netdev_priv(ndev);
@@ -1722,6 +1723,17 @@ static void iccom_can_init_cmd_struct(
 	priv->cmd.param = 0;
 	priv->cmd.result = 0;
 	priv->cmd.timeout_msec = ICCOM_CAN_DEFAULT_CMD_TIMEOUT_MSEC; 
+}
+
+// Deinitializes the remote cmd struct, shuts the 
+// NOTE: can be called only when all external interfaces are cut off
+//      and timeout timers are cleared in sync
+static void iccom_can_cmd_struct_cleanup(
+		struct net_device *ndev)
+{
+	struct iccom_can_priv *priv = netdev_priv(ndev);
+	priv->cmd.type = ICCOM_CAN_CTL_CMD_UNDEF;
+	mutex_destroy(&priv->cmd.lock);
 }
 
 // RETURNS:
@@ -1825,7 +1837,10 @@ static int iccom_can_apply_dt_config(
 //		// optional: timeout after which we treat an unanswered command as "lost"
 //		// in milliseconds
 //		cmd_timeout_msec = <300>;
-//		
+//
+// NOTE: only if probing is successfull retains a ref to the iccom device (by means
+//      or refcounter ++)
+//////////////////////////////////////////////////////////////////////////////////////////////////// BEGIN
 static int iccom_can_probe(struct platform_device *pdev)
 {
 	ICCOM_CAN_BUG_RAW(IS_ERR_OR_NULL(pdev), return -EFAULT);
@@ -1841,6 +1856,7 @@ static int iccom_can_probe(struct platform_device *pdev)
 
 	struct platform_device *iccom_pdev = iccan_iccom_pdev_from_dt(pdev, iccan_node);
 	if (IS_ERR_OR_NULL(iccom_pdev)) {
+        iccan_node = NULL;
 		dev_err(&pdev->dev, "unable to find target iccom platform device\n");
 		return -ENODEV;
 	}
@@ -1849,19 +1865,20 @@ static int iccom_can_probe(struct platform_device *pdev)
 	struct iccom_dev *iccom
 			= (struct iccom_dev*)dev_get_drvdata(&iccom_pdev->dev);
 	if (IS_ERR_OR_NULL(iccom)) {
-		dev_err(&pdev->dev, "unable to get iccom device data of %s\n"
-				, dev_name(&iccom_pdev->dev));
+		dev_err(&pdev->dev, "unable to get iccom device data of %s,"
+                            " (not yet initialized?), deferring probe\n"
+				, dev_name(&iccom_pdev->dev) ? dev_name(&iccom_pdev->dev) : "<unavailable>");
 		res = -EPROBE_DEFER; 
-		goto unlink_iccom;
+		goto fail_unlink_iccom;
 	}
 
-	struct iccom_can_priv *priv = NULL;
+    struct iccom_can_priv *priv = NULL;
 	struct net_device *ndev = alloc_candev(sizeof(*priv), ICCOM_CAN_FIFO_DEPTH);
 	if (IS_ERR_OR_NULL(ndev)) {
 		dev_err(&pdev->dev, "failed to allocate candev, fifo depth: %d\n"
 				, ICCOM_CAN_FIFO_DEPTH);
 		res = -ENOMEM;
-		goto unlink_iccom;
+		goto fail_unlink_iccom;
 	}
 	priv = netdev_priv(ndev);
 	ICCOM_CAN_BUG(IS_ERR_OR_NULL(priv), { res=-EFAULT; goto fail_free_candev; } );
@@ -1873,7 +1890,7 @@ static int iccom_can_probe(struct platform_device *pdev)
 	priv->tx_head = 0;
 	priv->tx_tail = 0;
 	priv->max_tx_pending_time_msec = 500;
-	iccom_can_init_cmd_struct(ndev);
+	iccom_can_cmd_struct_init(ndev);
 	priv->default_cmd_timeout = ICCOM_CAN_DEFAULT_CMD_TIMEOUT_MSEC;
 	priv->ndev = ndev;
 	mutex_init(&priv->tx_echo_mutex);
@@ -1881,9 +1898,10 @@ static int iccom_can_probe(struct platform_device *pdev)
 	INIT_WORK(&priv->tx_cleanup_work, iccom_can_tx_cleanup_timeout_work);
 
 	res = iccom_can_apply_dt_config(ndev, iccan_node);
+    iccan_node = NULL;
 	if (res < 0) {
 		dev_err(&pdev->dev, "incomplete/wrong DT config, aborting dev creation.\n");
-		goto fail_free_candev;
+		goto fail_stop_bottom;
 	}
 
 	ndev->netdev_ops = &iccom_can_netdev_ops;
@@ -1900,12 +1918,14 @@ static int iccom_can_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, ndev);
 	SET_NETDEV_DEV(ndev, &pdev->dev);
 
+    // both ch enable the ICCom side IO ops
+
 	res = iccom_set_channel_callback(priv->iccom, priv->ctl_ch
                 , iccom_can_ctl_handler, ndev);
 	if (res < 0) {
 		netdev_err(ndev, "failed to bind the ctl channel to iccom ch %d, error %d\n"
 				   , priv->ctl_ch, -res);
-		goto fail_unbind_drv_data;
+		goto fail_stop_bottom;
 	}
 
 	res = iccom_set_channel_callback(priv->iccom, priv->data_ch
@@ -1913,38 +1933,56 @@ static int iccom_can_probe(struct platform_device *pdev)
 	if (res < 0) {
 		netdev_err(ndev, "failed to bind the data channel to iccom ch %d, error %d\n"
 				   , priv->data_ch, -res);
-		goto fail_unregister_ctl_ch;
+		goto fail_stop_bottom;
 	}
 
+    // enables network IO ops
 	res = register_candev(ndev);
 	if (res) {
 		dev_err(&pdev->dev, "register_candev() failed, error %d\n", -res);
-		goto fail_unregister_data_ch;
+		goto fail_stop_bottom;
 	}
+
+    // fully operational
 
 	dev_info(&pdev->dev, "device registered (data ch: %u, ctl ch: %u)\n"
 		    , priv->data_ch, priv->ctl_ch);
 
 	return 0;
 
-fail_unregister_data_ch:
-	iccom_remove_channel_callback(priv->iccom, priv->data_ch);
-fail_unregister_ctl_ch:
-	iccom_remove_channel_callback(priv->iccom, priv->ctl_ch);
-	timer_delete_sync(&priv->tx_confirmation_timer);
+fail_stop_bottom:
+    // NOTE: the net IO toward user-space is not running here,
+    //      else we just return with success.
+	iccom_remove_channel_callback_sync(priv->iccom, priv->data_ch);
+	iccom_remove_channel_callback_sync(priv->iccom, priv->ctl_ch);
+    // next two lines are protective for future if something changes in
+    // startup sequence, currently they are not expected to have any effect
+    // cause upper part was not launched
+    timer_shutdown_sync(&priv->tx_confirmation_timer);
 	cancel_work_sync(&priv->tx_cleanup_work);
-fail_unbind_drv_data:
+
+    // all IO ops shall be stopped at this point already
 	platform_set_drvdata(pdev, NULL);
 	SET_NETDEV_DEV(ndev, NULL);
-fail_free_candev:
+
 	mutex_destroy(&priv->tx_echo_mutex);
+
+    iccom_can_cmd_struct_cleanup(priv->ndev);
+
+	priv->ndev = NULL;
+	priv->tx_head = 0;
+	priv->tx_tail = 0;
 	priv->iccom_pdev = NULL;
 	priv->iccom = NULL;
+fail_free_candev:
+    priv = NULL;
 	free_candev(ndev);
 	ndev = NULL;
-unlink_iccom:
+fail_unlink_iccom:
+    iccom = NULL;
 	put_device(&iccom_pdev->dev);
 	iccom_pdev = NULL;
+    iccan_node = NULL;
 
 	return res;
 }
@@ -1961,23 +1999,27 @@ static int iccom_can_remove(struct platform_device *pdev)
 	ICCOM_CAN_BUG_RAW(IS_ERR_OR_NULL(ndev), return -ENODEV);
 	struct iccom_can_priv *priv = netdev_priv(ndev);
 	ICCOM_CAN_BUG(IS_ERR_OR_NULL(priv), return -EINVAL);
-	ICCOM_CAN_BUG(priv->can.state != CAN_STATE_STOPPED, );
+	ICCOM_CAN_BUG(priv->can.state != CAN_STATE_STOPPED, return -EBUSY);
 
 	unregister_candev(ndev);
 
-    // TODO: sync remove needed
-	iccom_remove_channel_callback(priv->iccom, priv->data_ch);
-    // TODO: sync remove needed
-	iccom_remove_channel_callback(priv->iccom, priv->ctl_ch);
-	timer_delete_sync(&priv->tx_confirmation_timer);
+	iccom_remove_channel_callback_sync(priv->iccom, priv->data_ch);
+	iccom_remove_channel_callback_sync(priv->iccom, priv->ctl_ch);
+	timer_shutdown_sync(&priv->tx_confirmation_timer);
 	cancel_work_sync(&priv->tx_cleanup_work);
+
+    // all IO ops stop here
 
 	platform_set_drvdata(pdev, NULL);
 	SET_NETDEV_DEV(ndev, NULL);
 
 	mutex_destroy(&priv->tx_echo_mutex);
+    iccom_can_cmd_struct_cleanup(priv->ndev);
 
 	struct platform_device *iccom_pdev = priv->iccom_pdev;
+	priv->ndev = NULL;
+	priv->tx_head = 0;
+	priv->tx_tail = 0;
 	priv->iccom_pdev = NULL;
 	priv->iccom = NULL;
 	free_candev(ndev);
